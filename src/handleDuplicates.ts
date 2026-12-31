@@ -9,15 +9,14 @@ export function handleDuplicates(
     globalHashMap: Map<string, Game>,
 ): Map<string, string> {
     const duplicateGames = new Map<string, string>();
-    let duplicateGroups = 0;
+    const duplicateGroups = [...hashIndex.values()].filter((files) => files.length > 1).length;
+
+    console.log(`Duplicate games: ${duplicateGroups}`);
 
     for (const [hash, files] of hashIndex) {
         if (files.length <= 1) continue;
 
         const [original, ...dupes] = files;
-        duplicateGroups++;
-
-        console.log(`Duplicate games: ${duplicateGroups}`);
 
         const game = globalHashMap.get(hash);
         console.log(`\n${game?.Title ?? "Unknown Game"}`);

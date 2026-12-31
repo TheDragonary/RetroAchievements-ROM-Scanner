@@ -1,10 +1,11 @@
 import { execFile } from "child_process";
-import { randomUUID } from "crypto";
 import fs from "fs";
 import os from "os";
 import path from "path";
+import { pipeline } from "stream/promises";
 import { promisify } from "util";
 import { APP_DIR } from "./paths.js";
+import type { ScanFile } from "./types.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -13,6 +14,7 @@ const HASHER = path.join(
     "bin",
     process.platform === "win32" ? "RAHasher.exe" : "RAHasher",
 );
+
 const DOLPHIN_TOOL = path.join(
     APP_DIR,
     "bin",
@@ -20,6 +22,7 @@ const DOLPHIN_TOOL = path.join(
 );
 
 if (!fs.existsSync(HASHER)) throw new Error(`RAHasher binary not found at ${HASHER}`);
+
 if (!fs.existsSync(DOLPHIN_TOOL))
     throw new Error(`DolphinTool binary not found at ${DOLPHIN_TOOL}`);
 
@@ -39,28 +42,49 @@ export async function raHashInput(
     consoleId: number,
     input: string | NodeJS.ReadableStream,
     filename: string,
+    associatedFiles: ScanFile[] = [],
 ): Promise<string> {
-    const ext = filename ? path.extname(filename).toLowerCase() : "";
+    const ext = path.extname(filename).toLowerCase();
 
     if (typeof input === "string") {
         if (ext === ".rvz") return hashRvz(input);
         return raHash(consoleId, input);
     }
 
-    const tempPath = path.join(os.tmpdir(), `rom-${randomUUID()}-${filename ?? "temp.rom"}`);
-
-    await new Promise((resolve, reject) => {
-        const write = fs.createWriteStream(tempPath);
-        input.pipe(write);
-        input.on("error", reject);
-        write.on("finish", resolve);
-        write.on("error", reject);
-    });
+    const tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "rom-"));
 
     try {
+        const writeStream = async (stream: NodeJS.ReadableStream, relativePath: string) => {
+            const normalised = path.posix.normalize(relativePath.replace(/\\/g, "/"));
+
+            if (
+                path.posix.isAbsolute(normalised) ||
+                normalised === ".." ||
+                normalised.startsWith("../")
+            ) {
+                throw new Error(`Invalid temporary file path: ${relativePath}`);
+            }
+
+            const output = path.join(tempDir, ...normalised.split("/"));
+
+            await fs.promises.mkdir(path.dirname(output), { recursive: true });
+            await pipeline(stream, fs.createWriteStream(output));
+
+            return output;
+        };
+
+        const tempPath = await writeStream(input, filename);
+
+        if (ext === ".cue") {
+            for (const file of associatedFiles) {
+                await writeStream(file.getStream(), file.path);
+            }
+        }
+
         if (ext === ".rvz") return await hashRvz(tempPath);
+
         return await raHash(consoleId, tempPath);
     } finally {
-        await fs.promises.unlink(tempPath).catch(() => {});
+        await fs.promises.rm(tempDir, { recursive: true, force: true });
     }
 }

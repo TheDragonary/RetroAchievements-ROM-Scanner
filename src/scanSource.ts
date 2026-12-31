@@ -95,6 +95,7 @@ export async function* scanSource(input: string, root: string = input): AsyncGen
         path: relative,
         size: stat.size,
         source: root,
+        localPath: input,
         getStream: () => streamFromFile(input),
     };
 }

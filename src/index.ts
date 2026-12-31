@@ -27,7 +27,8 @@ export async function runScanner(romFolder: string, apiKey?: string) {
         if (isRomFile(file.path)) files.push(file);
     }
 
-    const associatedFiles = await getCueBinFiles(files);
+    const cueMap = await getCueBinFiles(files);
+    const associatedFiles = new Set([...cueMap.values()].flat());
     const scanFiles = files.filter((file) => !associatedFiles.has(file));
 
     let i = 0;
@@ -68,12 +69,26 @@ export async function runScanner(romFolder: string, apiKey?: string) {
                 process.stdout.write(
                     `${progress} 🔄 ${consoleName.padEnd(8)} ${name} -> Hashing...`,
                 );
+
+                const associated = cueMap.get(file) ?? [];
+
                 if (typeof consoleId == "number") {
-                    hash = await raHashInput(consoleId, file.getStream(), name);
+                    hash = await raHashInput(
+                        consoleId,
+                        file.localPath ?? file.getStream(),
+                        file.path,
+                        associated,
+                    );
                 } else {
                     for (const id of consoleId) {
                         try {
-                            const h = await raHashInput(id, file.getStream(), name);
+                            const h = await raHashInput(
+                                id,
+                                file.localPath ?? file.getStream(),
+                                file.path,
+                                associated,
+                            );
+
                             if (globalHashMap.has(h)) {
                                 hash = h;
                                 break;

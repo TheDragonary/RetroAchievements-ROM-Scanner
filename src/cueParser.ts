@@ -10,7 +10,7 @@ function cueParser(file: string): string[] | null {
 }
 
 async function cueParserContent(content: string): Promise<string[] | null> {
-    const tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "ra-scan"));
+    const tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "rom-"));
     const tempFile = path.join(tempDir, "input.cue");
     try {
         await fs.promises.writeFile(tempFile, content, "utf8");
@@ -28,8 +28,8 @@ async function streamToString(stream: NodeJS.ReadableStream): Promise<string> {
     return Buffer.concat(chunks).toString("utf8");
 }
 
-export async function getCueBinFiles(files: ScanFile[]): Promise<Set<ScanFile>> {
-    const associatedFiles = new Set<ScanFile>();
+export async function getCueBinFiles(files: ScanFile[]): Promise<Map<ScanFile, ScanFile[]>> {
+    const cueMap = new Map<ScanFile, ScanFile[]>();
 
     const fileMap = new Map(
         files.map((file) => [`${file.source}\0${path.posix.normalize(file.path)}`, file]),
@@ -44,17 +44,23 @@ export async function getCueBinFiles(files: ScanFile[]): Promise<Set<ScanFile>> 
 
             if (!binFiles) continue;
 
+            const associated: ScanFile[] = [];
+
             for (const bin of binFiles) {
                 const binPath = path.posix.normalize(
                     path.posix.join(path.posix.dirname(file.path), bin.replace(/\\/g, "/")),
                 );
-                const associated = fileMap.get(`${file.source}\0${binPath}`);
-                if (associated) associatedFiles.add(associated);
+                const match = fileMap.get(`${file.source}\0${binPath}`);
+                if (match) associated.push(match);
+            }
+
+            if (associated.length > 0) {
+                cueMap.set(file, associated);
             }
         } catch (err) {
             console.warn(`Could not parse CUE file: ${file.path}`, err);
         }
     }
 
-    return associatedFiles;
+    return cueMap;
 }

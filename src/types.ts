@@ -31,5 +31,6 @@ export type ScanFile = {
     path: string;
     size: number;
     source: string;
+    localPath?: string;
     getStream: () => NodeJS.ReadableStream;
 };
