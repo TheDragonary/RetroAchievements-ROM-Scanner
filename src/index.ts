@@ -8,6 +8,7 @@ import { handleDuplicates } from "./handleDuplicates.js";
 import { raHashInput } from "./hasher.js";
 import { hashHistoryPath, hashIndexPath, supportedPath, unsupportedPath } from "./paths.js";
 import { scanSource } from "./scanSource.js";
+import { systems } from "./systemsMap.js";
 
 export async function runScanner(romFolder: string, apiKey?: string) {
     if (apiKey) await buildAllHashDatabases(apiKey);
@@ -46,7 +47,8 @@ export async function runScanner(romFolder: string, apiKey?: string) {
             continue;
         }
 
-        const consoleName = getSystem(consoleId)?.shortName ?? "UNKNOWN";
+        let consoleName =
+            (typeof consoleId == "number" ? getSystem(consoleId)?.shortName : null) ?? "UNKNOWN";
 
         const historyKey = `${name}:${size}:${file.source}`;
         const cached = hashHistory.get(historyKey);
@@ -61,7 +63,21 @@ export async function runScanner(romFolder: string, apiKey?: string) {
                 );
                 const input = file.realPath ?? file.getStream?.();
                 if (!input) throw new Error("No input source available");
-                hash = await raHashInput(consoleId, input, name);
+                if (typeof consoleId == "number") {
+                    hash = await raHashInput(consoleId, input, name);
+                } else {
+                    for (const id of consoleId) {
+                        try {
+                            const h = await raHashInput(id, input, name);
+                            if (globalHashMap.has(h)) {
+                                hash = h;
+                                break;
+                            }
+                        } catch (err) {
+                            continue;
+                        }
+                    }
+                }
             } catch (err) {
                 if (err instanceof Error) {
                     errors++;
@@ -87,6 +103,20 @@ export async function runScanner(romFolder: string, apiKey?: string) {
         if (game) supportedGames.set(file.path, hash);
         else unsupportedGames.set(file.path, hash);
         hashHistory.set(historyKey, { hash, size });
+
+        const normalisedName = game?.ConsoleName.toLowerCase();
+
+        const matches = systems
+            .flatMap((system) =>
+                system.names.map((n) => ({
+                    system,
+                    name: n.toLowerCase(),
+                })),
+            )
+            .filter(({ name }) => normalisedName?.includes(name))
+            .sort((a, b) => b.name.length - a.name.length);
+
+        consoleName = matches[0]?.system.shortName ?? consoleName;
 
         process.stdout.clearLine(0);
         process.stdout.cursorTo(0);

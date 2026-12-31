@@ -52,7 +52,7 @@ function detectSystemFromExtension(ext: string): number[] {
     return extensionLookup.get(normaliseExt(ext)) ?? [];
 }
 
-export function detectConsole(file: string): number | null {
+export function detectConsole(file: string): number | number[] | null {
     const parts = file.split("/");
 
     for (const part of parts.slice(0, -1).reverse()) {
@@ -62,7 +62,7 @@ export function detectConsole(file: string): number | null {
 
     const ext = path.extname(file);
     const possible = detectSystemFromExtension(ext);
-    if (possible.length >= 1) return possible[0] ?? null;
+    if (possible.length >= 1) return possible ?? null;
 
     return null;
 }
