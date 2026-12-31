@@ -56,6 +56,10 @@ function streamFromArchive(archive: string, file: string): NodeJS.ReadableStream
     return proc.stdout;
 }
 
+function streamFromFile(file: string): NodeJS.ReadableStream {
+    return fs.createReadStream(file);
+}
+
 export async function* scanSource(input: string, root: string = input): AsyncGenerator<ScanFile> {
     const relative = path.relative(root, input).replace(/\\/g, "/");
     const stat = fs.statSync(input);
@@ -74,13 +78,12 @@ export async function* scanSource(input: string, root: string = input): AsyncGen
         });
 
         for (const file of files) {
-            if (/\/$/.test(file.name)) continue;
+            if (file.name.endsWith("/") || file.name.endsWith("\\")) continue;
 
             yield {
                 path: file.name.replace(/\\/g, "/"),
                 size: file.size,
                 source: input,
-                internalPath: file.name,
                 getStream: () => streamFromArchive(input, file.name),
             };
         }
@@ -91,7 +94,7 @@ export async function* scanSource(input: string, root: string = input): AsyncGen
     yield {
         path: relative,
         size: stat.size,
-        source: input,
-        realPath: input,
+        source: root,
+        getStream: () => streamFromFile(input),
     };
 }

@@ -37,9 +37,9 @@ export async function runScanner(romFolder: string, apiKey?: string) {
         const progress = `[${i}/${total}]`;
 
         const name = path.basename(file.path);
-        const size = file.size ?? 0;
+        const size = file.size;
 
-        const consoleId = detectConsole(file.path ?? file.internalPath ?? file.source);
+        const consoleId = detectConsole(file.path);
 
         if (!consoleId) {
             errors++;
@@ -61,19 +61,19 @@ export async function runScanner(romFolder: string, apiKey?: string) {
                 process.stdout.write(
                     `${progress} 🔄 ${consoleName.padEnd(8)} ${name} -> Hashing...`,
                 );
-                const input = file.realPath ?? file.getStream?.();
+                const input = file.getStream();
                 if (!input) throw new Error("No input source available");
                 if (typeof consoleId == "number") {
                     hash = await raHashInput(consoleId, input, name);
                 } else {
                     for (const id of consoleId) {
                         try {
-                            const h = await raHashInput(id, input, name);
+                            const h = await raHashInput(id, file.getStream(), name);
                             if (globalHashMap.has(h)) {
                                 hash = h;
                                 break;
                             }
-                        } catch (err) {
+                        } catch {
                             continue;
                         }
                     }

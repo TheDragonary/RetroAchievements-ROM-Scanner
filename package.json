@@ -27,12 +27,13 @@
     "build:windows": "bun run build && bun build dist/cli.js --compile --target=bun-windows-x64 --outfile build/ra-scan-windows-x64/ra-scan"
   },
   "dependencies": {
-    "commander": "^15.0.0",
+    "commander": "^15.1.0",
+    "cue-parser": "^0.3.0",
     "env-paths": "^4.0.0"
   },
   "devDependencies": {
-    "@types/node": "^25.9.2",
-    "typescript": "^6.0.3"
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2"
   },
   "engines": {
     "node": ">=20"
