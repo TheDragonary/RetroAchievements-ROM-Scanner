@@ -2,6 +2,7 @@ import fs from "fs";
 import path from "path";
 import { buildAllHashDatabases, globalHashMap } from "./api.js";
 import { buildCache, cleanCache, cleanHashIndex } from "./cache.js";
+import { getCueBinFiles } from "./cueParser.js";
 import { detectConsole, getSystem } from "./detectSystems.js";
 import { isRomFile } from "./filterRoms.js";
 import { handleDuplicates } from "./handleDuplicates.js";
@@ -9,6 +10,7 @@ import { raHashInput } from "./hasher.js";
 import { hashHistoryPath, hashIndexPath, supportedPath, unsupportedPath } from "./paths.js";
 import { scanSource } from "./scanSource.js";
 import { systems } from "./systemsMap.js";
+import type { ScanFile } from "./types.js";
 
 export async function runScanner(romFolder: string, apiKey?: string) {
     if (apiKey) await buildAllHashDatabases(apiKey);
@@ -19,17 +21,20 @@ export async function runScanner(romFolder: string, apiKey?: string) {
     cleanCache(unsupportedGames, romFolder);
     cleanHashIndex(hashIndex, romFolder);
 
-    const files = [];
+    const files: ScanFile[] = [];
 
     for await (const file of scanSource(romFolder)) {
         if (isRomFile(file.path)) files.push(file);
     }
 
+    const associatedFiles = await getCueBinFiles(files);
+    const scanFiles = files.filter((file) => !associatedFiles.has(file));
+
     let i = 0;
     let errors = 0;
-    const total = files.length;
+    const total = scanFiles.length;
 
-    for await (const file of files) {
+    for await (const file of scanFiles) {
         if (!isRomFile(file.path)) continue;
 
         i++;
@@ -50,21 +55,21 @@ export async function runScanner(romFolder: string, apiKey?: string) {
         let consoleName =
             (typeof consoleId == "number" ? getSystem(consoleId)?.shortName : null) ?? "UNKNOWN";
 
-        const historyKey = `${name}:${size}:${file.source}`;
+        const historyKey = `${file.path}:${size}:${file.source}`;
         const cached = hashHistory.get(historyKey);
-        let hash = supportedGames.get(file.path) ?? unsupportedGames.get(file.path) ?? null;
+        const supportedHash = supportedGames.get(file.path);
+        const unsupportedHash = unsupportedGames.get(file.path);
+        let hash = supportedHash ?? unsupportedHash ?? null;
         if (!hash && cached && cached.size === size) hash = cached.hash;
-        if (hash && !globalHashMap.has(hash)) hash = null;
+        if (supportedHash && !globalHashMap.has(supportedHash)) hash = null;
 
         if (!hash) {
             try {
                 process.stdout.write(
                     `${progress} 🔄 ${consoleName.padEnd(8)} ${name} -> Hashing...`,
                 );
-                const input = file.getStream();
-                if (!input) throw new Error("No input source available");
                 if (typeof consoleId == "number") {
-                    hash = await raHashInput(consoleId, input, name);
+                    hash = await raHashInput(consoleId, file.getStream(), name);
                 } else {
                     for (const id of consoleId) {
                         try {
