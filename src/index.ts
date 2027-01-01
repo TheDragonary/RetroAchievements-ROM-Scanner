@@ -1,13 +1,13 @@
 import fs from "fs";
 import path from "path";
 import { buildAllHashDatabases, globalHashMap } from "./api.js";
-import { buildCache, cleanCache, cleanHashIndex } from "./cache.js";
+import { buildCache, cleanCache } from "./cache.js";
 import { getCueBinFiles } from "./cueParser.js";
 import { detectConsole, getSystem } from "./detectSystems.js";
 import { isRomFile } from "./filterRoms.js";
 import { handleDuplicates } from "./handleDuplicates.js";
 import { raHashInput } from "./hasher.js";
-import { hashHistoryPath, hashIndexPath, supportedPath, unsupportedPath } from "./paths.js";
+import { hashCachePath } from "./paths.js";
 import { scanSource } from "./scanSource.js";
 import { systems } from "./systemsMap.js";
 import type { ScanFile } from "./types.js";
@@ -15,11 +15,8 @@ import type { ScanFile } from "./types.js";
 export async function runScanner(romFolder: string, apiKey?: string) {
     if (apiKey) await buildAllHashDatabases(apiKey);
 
-    const { supportedGames, unsupportedGames, hashIndex, hashHistory } = buildCache();
-
-    cleanCache(supportedGames, romFolder);
-    cleanCache(unsupportedGames, romFolder);
-    cleanHashIndex(hashIndex, romFolder);
+    const hashCache = buildCache();
+    cleanCache(hashCache);
 
     const files: ScanFile[] = [];
 
@@ -31,20 +28,20 @@ export async function runScanner(romFolder: string, apiKey?: string) {
     const associatedFiles = new Set([...cueMap.values()].flat());
     const scanFiles = files.filter((file) => !associatedFiles.has(file));
 
+    const hashIndex = new Map<string, ScanFile[]>();
+    const supportedGames = new Map<string, string>();
+    const unsupportedGames = new Map<string, string>();
+
     let i = 0;
     let errors = 0;
     const total = scanFiles.length;
 
-    for await (const file of scanFiles) {
-        if (!isRomFile(file.path)) continue;
-
+    for (const file of scanFiles) {
         i++;
 
         const progress = `[${i}/${total}]`;
-
         const name = path.basename(file.path);
         const size = file.size;
-
         const consoleId = detectConsole(file.path);
 
         if (!consoleId) {
@@ -56,13 +53,9 @@ export async function runScanner(romFolder: string, apiKey?: string) {
         let consoleName =
             (typeof consoleId == "number" ? getSystem(consoleId)?.shortName : null) ?? "UNKNOWN";
 
-        const historyKey = `${file.path}:${size}:${file.source}`;
-        const cached = hashHistory.get(historyKey);
-        const supportedHash = supportedGames.get(file.path);
-        const unsupportedHash = unsupportedGames.get(file.path);
-        let hash = supportedHash ?? unsupportedHash ?? null;
-        if (!hash && cached && cached.size === size) hash = cached.hash;
-        if (supportedHash && !globalHashMap.has(supportedHash)) hash = null;
+        const cacheKey = JSON.stringify([file.source, file.path]);
+        const cached = hashCache.get(cacheKey);
+        let hash = cached?.size === size ? cached.hash : null;
 
         if (!hash) {
             try {
@@ -112,17 +105,15 @@ export async function runScanner(romFolder: string, apiKey?: string) {
 
         if (!hash) continue;
 
+        hashCache.set(cacheKey, { hash, size });
+
         const game = globalHashMap.get(hash);
 
-        if (!hashIndex.has(hash)) hashIndex.set(hash, []);
-        const list = hashIndex.get(hash)!;
-        const set = new Set(list);
-        set.add(file.path);
-        hashIndex.set(hash, [...set]);
+        if (game) supportedGames.set(cacheKey, hash);
+        else unsupportedGames.set(cacheKey, hash);
 
-        if (game) supportedGames.set(file.path, hash);
-        else unsupportedGames.set(file.path, hash);
-        hashHistory.set(historyKey, { hash, size });
+        if (!hashIndex.has(hash)) hashIndex.set(hash, []);
+        hashIndex.get(hash)!.push(file);
 
         const normalisedName = game?.ConsoleName.toLowerCase();
 
@@ -152,19 +143,18 @@ export async function runScanner(romFolder: string, apiKey?: string) {
 
     handleDuplicates(hashIndex, supportedGames, unsupportedGames, globalHashMap);
 
-    fs.writeFileSync(supportedPath, JSON.stringify(Object.fromEntries(supportedGames), null, 2));
-    fs.writeFileSync(
-        unsupportedPath,
-        JSON.stringify(Object.fromEntries(unsupportedGames), null, 2),
-    );
-    fs.writeFileSync(hashIndexPath, JSON.stringify(Object.fromEntries(hashIndex), null, 2));
-    fs.writeFileSync(hashHistoryPath, JSON.stringify(Object.fromEntries(hashHistory), null, 2));
+    const getReadablePaths = (games: Map<string, string>) =>
+        [...games.keys()].map((key) => (JSON.parse(key) as [string, string])[1]);
+
+    fs.writeFileSync(hashCachePath, JSON.stringify(Object.fromEntries(hashCache), null, 2));
+
     fs.writeFileSync(
         path.join(process.cwd(), "supported_games.txt"),
-        Array.from(supportedGames.keys()).join("\n"),
+        getReadablePaths(supportedGames).join("\n"),
     );
+
     fs.writeFileSync(
         path.join(process.cwd(), "unsupported_games.txt"),
-        Array.from(unsupportedGames.keys()).join("\n"),
+        getReadablePaths(unsupportedGames).join("\n"),
     );
 }

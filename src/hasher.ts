@@ -58,7 +58,10 @@ export async function raHashInput(
             const normalised = path.posix.normalize(relativePath.replace(/\\/g, "/"));
 
             if (
+                !normalised ||
+                normalised === "." ||
                 path.posix.isAbsolute(normalised) ||
+                /^[a-zA-Z]:/.test(normalised) ||
                 normalised === ".." ||
                 normalised.startsWith("../")
             ) {

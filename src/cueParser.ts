@@ -51,7 +51,7 @@ export async function getCueBinFiles(files: ScanFile[]): Promise<Map<ScanFile, S
                     path.posix.join(path.posix.dirname(file.path), bin.replace(/\\/g, "/")),
                 );
                 const match = fileMap.get(`${file.source}\0${binPath}`);
-                if (match) associated.push(match);
+                if (match && !associated.includes(match)) associated.push(match);
             }
 
             if (associated.length > 0) {

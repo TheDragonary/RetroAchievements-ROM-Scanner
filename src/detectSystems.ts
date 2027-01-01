@@ -62,7 +62,7 @@ export function detectConsole(file: string): number | number[] | null {
 
     const ext = path.extname(file);
     const possible = detectSystemFromExtension(ext);
-    if (possible.length >= 1) return possible ?? null;
+    if (possible.length >= 1) return possible;
 
     return null;
 }
